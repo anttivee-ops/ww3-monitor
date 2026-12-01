@@ -42,7 +42,18 @@ python -m ww3monitor rescore                            # re-apply headline rule
 python -m http.server                    # open http://localhost:8000 for the dashboard
 python -m pytest tests
 ```
-Python 3.10+ and the standard library only.
+Python 3.10+. `pip install -r requirements.txt` adds the `anthropic` SDK, used only for headline scoring.
+
+## Claude headline scoring (optional)
+With an `ANTHROPIC_API_KEY`, each run sends new headlines to Claude in batches of 40. For each one it
+returns whether it reports a real security development, a 1-5 severity judged on the event itself
+(not background it mentions), the theaters involved and a short reason. Irrelevant items are hidden
+from the dashboard, and each headline is scored once. Without a key, keyword scores are used.
+
+- Add the key as a repository secret named `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
+- The model defaults to `claude-opus-5-5` at low effort. To change it, set a repository *variable*
+  `WW3_CLAUDE_MODEL`, for example `claude-haiku-5-5` for the cheapest option.
+- `python -m ww3monitor score --limit 1000` scores the backlog locally.
 
 ## Automating it
 `.github/workflows/collect.yml` runs every 3 hours. Each run downloads GDELT files newest-first
@@ -55,4 +66,4 @@ Pages dashboard (`index.html`) updates from it.
   "mass violence / WMD" in particular fires on rhetoric. Read trends against each theater's own
   baseline, not absolute counts or single events.
 - Counts reflect news coverage as well as events on the ground.
-- Headline severity is keyword-based and coarse.
+- Headline severity is keyword-based and coarse unless Claude scoring is on.

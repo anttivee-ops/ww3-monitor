@@ -121,7 +121,7 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
 
   <section class="card" style="margin-top:12px">
     <h2>Latest headlines</h2>
-    <p class="sub" style="font-size:12.5px">From BBC, Al Jazeera, Guardian, NYT, DW, France 24, Kyiv Independent and Defense News. Severity from keyword rules.</p>
+    <p class="sub" style="font-size:12.5px" id="headSub">From BBC, Al Jazeera, Guardian, NYT, DW, France 24, Kyiv Independent and Defense News.</p>
     <div class="tablewrap"><table>
       <thead><tr><th>When</th><th>Severity</th><th>Headline</th><th class="src">Source</th></tr></thead>
       <tbody id="headlines"></tbody>
@@ -158,6 +158,11 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
     `Updated ${gen.toLocaleString()} · ` +
     (cov.days_with_data ? `${cov.days_with_data} days of coded events since ${fmtDay(cov.first_day)} (${(cov.events_coded || 0).toLocaleString()} events scanned)` : "No coded events yet") +
     (errs ? ` · ${errs} sources failed on last run` : "");
+
+  const byClaude = data.headlines_scored_by_claude || 0;
+  document.getElementById("headSub").textContent += byClaude
+    ? " Severity and relevance rated by Claude; items it judged not to report a security development are hidden. Unrated items fall back to keyword rules (marked “keywords”)."
+    : " Severity from keyword rules.";
 
   const sel = document.getElementById("theater");
   keys.forEach(k => sel.insertAdjacentHTML("beforeend", `<option value="${k}">${esc(data.theaters[k])}</option>`));
@@ -280,7 +285,7 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
     document.getElementById("headlines").innerHTML = hs.length ? hs.map(h => `<tr>
       <td class="when">${fmtDay(h.day)}</td><td>${headBadge(h.severity)}</td>
       <td><a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.title)}</a>
-        <div class="cues">${h.theaters.map(t => esc(data.theaters[t] || t)).join(", ")}${h.cues.length ? " · " + h.cues.map(esc).join(", ") : ""}</div></td>
+        <div class="cues">${h.theaters.map(t => esc(data.theaters[t] || t)).join(", ")}${h.cues.length ? " · " + h.cues.map(esc).join(", ") : ""}${byClaude && h.scored_by === "keywords" ? " · keywords" : ""}</div></td>
       <td class="src cues">${esc(h.source)}</td></tr>`).join("")
       : `<tr><td colspan="4" class="empty">No headlines in this range yet.</td></tr>`;
   }

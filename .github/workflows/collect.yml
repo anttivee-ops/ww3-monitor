@@ -25,12 +25,17 @@ jobs:
         with: { ref: main }   # always build on the latest data, not the trigger commit
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
       - name: Rescore stored headlines with current rules
         run: python -m ww3monitor rescore
       - name: Collect (GDELT event files newest-first, resumable; then RSS)
         # Scheduled runs spend up to 20 min, so the 90-day history fills over the first day or so.
         timeout-minutes: 70
         continue-on-error: true
+        env:
+          # Optional: without the secret, headlines keep their keyword scores.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          WW3_CLAUDE_MODEL: ${{ vars.WW3_CLAUDE_MODEL || 'claude-opus-5-5' }}
         run: >
           python -m ww3monitor collect
           --days ${{ github.event.inputs.backfill_days || '90' }}

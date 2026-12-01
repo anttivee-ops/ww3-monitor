@@ -35,6 +35,8 @@ def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.executescript(SCHEMA)
+    from .llm_score import ensure_columns
+    ensure_columns(db)
     return db
 
 

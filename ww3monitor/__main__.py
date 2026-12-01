@@ -4,12 +4,13 @@
   python -m ww3monitor collect --days 90 --max-minutes 45   # bigger catch-up / backfill
   python -m ww3monitor export                   # rebuild data/timeline.json only
   python -m ww3monitor rescore                  # re-apply headline rules after editing config
+  python -m ww3monitor score                    # score unscored headlines with Claude (needs ANTHROPIC_API_KEY)
 """
 import argparse
 import json
 from pathlib import Path
 
-from . import gdelt_events, sources, store, timeline
+from . import gdelt_events, llm_score, sources, store, timeline
 from .classify import off_topic, severity, theaters_for
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +39,10 @@ def collect(db, days: int, max_minutes: float, gdelt=True, rss=True):
         errors.update({f"rss:{k}": v for k, v in rss_errors.items()})
         for it in items:
             added += store.add(db, it)
+        db.commit()
+        llm = llm_score.score(db)
+        if llm["errors"]:
+            errors["claude-scoring"] = f"{llm['errors']} batches failed"
     db.execute("INSERT INTO runs(added, errors) VALUES (?,?)", (added, json.dumps(errors)))
     db.commit()
     print(f"added {added} headlines; {len(errors)} source errors")
@@ -73,6 +78,8 @@ def main():
         c.add_argument("--no-rss", action="store_true")
     sub.add_parser("export")
     sub.add_parser("rescore")
+    sc = sub.add_parser("score")
+    sc.add_argument("--limit", type=int, default=400)
     args = p.parse_args()
 
     db = store.connect(DB)
@@ -80,6 +87,8 @@ def main():
         collect(db, args.days, args.max_minutes, gdelt=not args.no_gdelt, rss=not args.no_rss)
     elif args.cmd == "rescore":
         rescore(db)
+    elif args.cmd == "score":
+        llm_score.score(db, args.limit)
     export(db)
 
 

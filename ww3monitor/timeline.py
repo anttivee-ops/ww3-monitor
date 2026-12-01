@@ -69,12 +69,22 @@ def build(db, days: int = 90) -> dict:
         "SELECT theater, day, url, tier, code, actor1, actor2, location, articles FROM gdelt_top "
         "WHERE day >= ? ORDER BY day DESC, tier DESC, articles DESC", ((end - timedelta(days=30)).isoformat(),))]
 
-    headlines = [{
-        "day": d, "published": p, "title": ti, "url": u, "source": s,
-        "theaters": json.loads(th), "severity": sev, "cues": json.loads(c),
-    } for d, p, ti, u, s, th, sev, c in db.execute(
-        "SELECT day, published, title, url, source, theaters, severity, cues FROM events "
-        "WHERE day >= ? ORDER BY published DESC LIMIT 400", ((end - timedelta(days=30)).isoformat(),))]
+    # Claude's score wins where present; items it judged irrelevant are left out.
+    headlines = []
+    for (d, p, ti, u, s, th, sev, c, rel, lsev, lth, reason) in db.execute(
+            "SELECT day, published, title, url, source, theaters, severity, cues, "
+            "llm_relevant, llm_severity, llm_theaters, llm_reason FROM events "
+            "WHERE day >= ? AND (llm_relevant IS NULL OR llm_relevant = 1) "
+            "ORDER BY published DESC LIMIT 400", ((end - timedelta(days=30)).isoformat(),)):
+        scored = lsev is not None
+        headlines.append({
+            "day": d, "published": p, "title": ti, "url": u, "source": s,
+            "theaters": (json.loads(lth) or json.loads(th)) if scored else json.loads(th),
+            "severity": lsev if scored else sev,
+            "cues": [reason] if scored and reason else json.loads(c),
+            "scored_by": "claude" if scored else "keywords",
+        })
+    llm_counts = db.execute("SELECT COUNT(llm_severity), COUNT(*) FROM events").fetchone()
 
     run = db.execute("SELECT ts, added, errors FROM runs ORDER BY ts DESC LIMIT 1").fetchone()
     files = dict(db.execute("SELECT status, COUNT(*) FROM gdelt_files GROUP BY status").fetchall())
@@ -91,6 +101,7 @@ def build(db, days: int = 90) -> dict:
         "theaters": {k: v["label"] for k, v in THEATERS.items()},
         "severity_labels": EVENT_TIER_LABEL, "severity_weights": EVENT_TIER_WEIGHT,
         "headline_labels": SEVERITY_LABEL,
+        "headlines_scored_by_claude": llm_counts[0], "headlines_total": llm_counts[1],
         "days": day_list, "series": series, "trend": trend,
         "top_events": top, "headlines": headlines,
     }
