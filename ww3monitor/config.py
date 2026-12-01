@@ -174,3 +174,9 @@ EVENT_TIER_LABEL = {
 }
 # Heat contribution per event (multiplied by 1 + log2(articles covering it)).
 EVENT_TIER_WEIGHT = {1: 0.1, 2: 0.3, 3: 1.0, 4: 3.0, 5: 8.0}
+
+# --- Alerts (GitHub issues) ---------------------------------------------------
+ALERT_RISE_RATIO = 1.25      # alert when 7-day heat reaches this multiple of baseline ("rising")
+ALERT_RESET_RATIO = 1.10     # re-arm once the ratio falls back below this
+ALERT_MIN_BASELINE = 50.0    # ignore theaters whose 7-day baseline heat is below this (too noisy)
+ALERT_HEADLINE_MAX_AGE_H = 48  # only alert on severity-5 headlines published this recently

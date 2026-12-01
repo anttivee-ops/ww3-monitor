@@ -5,17 +5,19 @@
   python -m ww3monitor export                   # rebuild data/timeline.json only
   python -m ww3monitor rescore                  # re-apply headline rules after editing config
   python -m ww3monitor score                    # score unscored headlines with Claude (needs ANTHROPIC_API_KEY)
+  python -m ww3monitor alerts [--dry-run]       # open a GitHub issue for new rising trends / severity-5 headlines
 """
 import argparse
 import json
 from pathlib import Path
 
-from . import gdelt_events, llm_score, sources, store, timeline
+from . import alerts, gdelt_events, llm_score, sources, store, timeline
 from .classify import off_topic, severity, theaters_for
 
 ROOT = Path(__file__).resolve().parent.parent
 DB = ROOT / "data" / "events.db"
 OUT = ROOT / "data" / "timeline.json"
+ALERT_STATE = ROOT / "data" / "alerts_state.json"
 
 
 def export(db):
@@ -80,9 +82,14 @@ def main():
     sub.add_parser("rescore")
     sc = sub.add_parser("score")
     sc.add_argument("--limit", type=int, default=400)
+    al = sub.add_parser("alerts")
+    al.add_argument("--dry-run", action="store_true", help="print the issue instead of creating it")
     args = p.parse_args()
 
     db = store.connect(DB)
+    if args.cmd == "alerts":
+        alerts.run(json.loads(OUT.read_text()), db, ALERT_STATE, dry_run=args.dry_run)
+        return
     if args.cmd in ("collect", "backfill"):
         collect(db, args.days, args.max_minutes, gdelt=not args.no_gdelt, rss=not args.no_rss)
     elif args.cmd == "rescore":

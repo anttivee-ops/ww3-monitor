@@ -15,6 +15,7 @@ on:
         default: "45"
 permissions:
   contents: write
+  issues: write   # alerts are opened as issues
 concurrency: collect
 jobs:
   collect:
@@ -40,6 +41,11 @@ jobs:
           python -m ww3monitor collect
           --days ${{ github.event.inputs.backfill_days || '90' }}
           --max-minutes ${{ github.event.inputs.max_minutes || '20' }}
+      - name: Alerts (issue for new rising trends / severity-5 headlines)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m ww3monitor alerts
       - name: Commit data
         if: always()
         run: |

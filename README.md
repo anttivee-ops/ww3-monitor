@@ -55,6 +55,17 @@ from the dashboard, and each headline is scored once. Without a key, keyword sco
   `WW3_CLAUDE_MODEL`, for example `claude-haiku-5-5` for the cheapest option.
 - `python -m ww3monitor score --limit 1000` scores the backlog locally.
 
+## Alerts
+After each run, `python -m ww3monitor alerts` opens a GitHub issue (label `alert`) when there is
+something new. GitHub emails repo watchers about new issues, so you get an email.
+- **Rising trend:** a theater's 7-day heat reaches 1.25× its baseline (the dashboard's "rising").
+  It re-arms only after falling below 1.1×, and theaters with a baseline under 50 are skipped as too noisy.
+- **Severity 5:** a headline Claude rates 5 and relevant, published in the last 48 hours. Each alerts once.
+
+All new alerts from one run go into a single issue. Thresholds are in `config.py` (`ALERT_*`),
+and what has already alerted is in `data/alerts_state.json`. Use `--dry-run` to preview without
+creating an issue. GDELT's own tier 5 is not alerted on because it fires on rhetoric.
+
 ## Automating it
 `.github/workflows/collect.yml` runs every 3 hours. Each run downloads GDELT files newest-first
 for up to 20 minutes and records which ones it has done, so the 90-day history fills over the
