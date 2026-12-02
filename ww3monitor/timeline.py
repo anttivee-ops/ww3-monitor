@@ -13,6 +13,8 @@ from .gdelt_events import describe, migrate
 
 def build(db, days: int = 90) -> dict:
     migrate(db)
+    from .verify import ensure_columns as ensure_verify_columns
+    ensure_verify_columns(db)
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=days - 1)
     day_list = [(start + timedelta(days=i)).isoformat() for i in range(days)]
@@ -73,12 +75,25 @@ def build(db, days: int = 90) -> dict:
             "critical_headlines_7d": critical[t],
         }
 
-    top = [{
-        "theater": t, "day": d, "url": u, "severity": tier, "what": describe(code),
-        "actor1": a1, "actor2": a2, "location": loc, "articles": arts,
-    } for t, d, u, tier, code, a1, a2, loc, arts in db.execute(
-        "SELECT theater, day, url, tier, code, actor1, actor2, location, articles FROM gdelt_top "
-        "WHERE day >= ? ORDER BY articles DESC, tier DESC, day DESC", ((end - timedelta(days=30)).isoformat(),))]
+    # Events Claude found miscoded (or not violent) are dropped; verified ones carry its summary.
+    top = []
+    for t, d, u, tier, code, a1, a2, loc, arts, verdict, summary, vtier, vloc in db.execute(
+            "SELECT theater, day, url, tier, code, actor1, actor2, location, articles, "
+            "v_verdict, v_summary, v_tier, v_location FROM gdelt_top WHERE day >= ? "
+            "ORDER BY articles DESC, tier DESC, day DESC", ((end - timedelta(days=30)).isoformat(),)):
+        if verdict == "miscoded" or (verdict in ("confirmed", "partly") and vtier == 0):
+            continue
+        checked = verdict in ("confirmed", "partly")
+        top.append({
+            "theater": t, "day": d, "url": u, "articles": arts,
+            "severity": vtier if checked and vtier else tier,
+            "what": describe(code), "actor1": a1, "actor2": a2,
+            "location": (vloc or loc) if checked else loc,
+            "verdict": verdict or "pending", "summary": summary if checked else None,
+        })
+    top_hidden = db.execute("SELECT COUNT(DISTINCT url) FROM gdelt_top WHERE day >= ? AND "
+                            "(v_verdict = 'miscoded' OR (v_verdict IN ('confirmed','partly') AND v_tier = 0))",
+                            ((end - timedelta(days=30)).isoformat(),)).fetchone()[0]
 
     # Claude's score wins where present; items it judged irrelevant are left out.
     headlines = []
@@ -114,5 +129,5 @@ def build(db, days: int = 90) -> dict:
         "headline_labels": SEVERITY_LABEL,
         "headlines_scored_by_claude": llm_counts[0], "headlines_total": llm_counts[1],
         "days": day_list, "series": series, "trend": trend,
-        "top_events": top, "headlines": headlines,
+        "top_events": top, "top_events_hidden": top_hidden, "headlines": headlines,
     }

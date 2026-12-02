@@ -116,7 +116,7 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
       <thead><tr><th>When</th><th>Severity</th><th>What happened</th><th class="src">Articles</th></tr></thead>
       <tbody id="events"></tbody>
     </table></div>
-    <p class="note">GDELT's "mass violence" codes (ethnic cleansing, mass killing, WMD) are left out here and in the heat: in news-coded data they mostly record accusations rather than new events. Severity 5 appears only on headlines Claude rates critical. Events are machine-coded by GDELT from news text. Individual rows can be miscoded or duplicated, so read the trend more than any single event, and check the linked source.</p>
+    <p class="note">GDELT's "mass violence" codes (ethnic cleansing, mass killing, WMD) are left out here and in the heat: in news-coded data they mostly record accusations rather than new events. Severity 5 appears only on headlines Claude rates critical. Events are machine-coded by GDELT from news text; Claude checks the most-reported ones against their source articles, rewrites what happened, and hides those it finds miscoded<span id="hiddenNote"></span>. Individual rows can be miscoded or duplicated, so read the trend more than any single event, and check the linked source.</p>
   </section>
 
   <section class="card" style="margin-top:12px">
@@ -276,11 +276,16 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
       .filter(e => !seen.has(e.url) && seen.add(e.url)).slice(0, 25);
     document.getElementById("events").innerHTML = evs.length ? evs.map(e => {
       const actors = [e.actor1, e.actor2].filter(Boolean).join(" → ");
+      const coded = e.what[0].toUpperCase() + e.what.slice(1) + (actors ? " · " + actors : "");
+      const status = { confirmed: "✓ verified by Claude", partly: "✓ verified by Claude (GDELT coding corrected)",
+                       unverifiable: "article unavailable, not verified", pending: "not yet verified" }[e.verdict] || "";
       return `<tr><td class="when">${fmtDay(e.day)}</td><td>${tierBadge(e.severity)}</td>
-        <td><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.what[0].toUpperCase() + e.what.slice(1))}${actors ? " · " + esc(actors) : ""}</a>
-          <div class="cues">${esc(data.theaters[e.theater])}${e.location ? " · " + esc(e.location) : ""}</div></td>
+        <td><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.summary || coded)}</a>
+          <div class="cues">${esc(data.theaters[e.theater])}${e.location ? " · " + esc(e.location) : ""} · ${esc(status)}</div></td>
         <td class="src cues">${e.articles}</td></tr>`; }).join("")
       : `<tr><td colspan="4" class="empty">No coded violent events in this range yet.</td></tr>`;
+
+    document.getElementById("hiddenNote").textContent = data.top_events_hidden ? ` (${data.top_events_hidden} hidden in the last 30 days)` : "";
 
     // Headlines table
     const hs = (data.headlines || []).filter(h => h.day >= since && (!state.theater || h.theaters.includes(state.theater))).slice(0, 25);

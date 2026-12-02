@@ -5,13 +5,14 @@
   python -m ww3monitor export                   # rebuild data/timeline.json only
   python -m ww3monitor rescore                  # re-apply headline rules after editing config
   python -m ww3monitor score                    # score unscored headlines with Claude (needs ANTHROPIC_API_KEY)
+  python -m ww3monitor verify                   # check top GDELT events against their articles with Claude
   python -m ww3monitor alerts [--dry-run]       # open a GitHub issue for new rising trends / severity-5 headlines
 """
 import argparse
 import json
 from pathlib import Path
 
-from . import alerts, gdelt_events, llm_score, sources, store, timeline
+from . import alerts, gdelt_events, llm_score, sources, store, timeline, verify
 from .classify import off_topic, severity, theaters_for
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +46,10 @@ def collect(db, days: int, max_minutes: float, gdelt=True, rss=True):
         llm = llm_score.score(db)
         if llm["errors"]:
             errors["claude-scoring"] = f"{llm['errors']} batches failed"
+    if gdelt:
+        ver = verify.verify(db)
+        if ver["errors"]:
+            errors["event-verification"] = f"{ver['errors']} batches failed"
     db.execute("INSERT INTO runs(added, errors) VALUES (?,?)", (added, json.dumps(errors)))
     db.commit()
     print(f"added {added} headlines; {len(errors)} source errors")
@@ -82,6 +87,8 @@ def main():
     sub.add_parser("rescore")
     sc = sub.add_parser("score")
     sc.add_argument("--limit", type=int, default=400)
+    vf = sub.add_parser("verify")
+    vf.add_argument("--limit", type=int, default=30)
     al = sub.add_parser("alerts")
     al.add_argument("--dry-run", action="store_true", help="print the issue instead of creating it")
     args = p.parse_args()
@@ -96,6 +103,8 @@ def main():
         rescore(db)
     elif args.cmd == "score":
         llm_score.score(db, args.limit)
+    elif args.cmd == "verify":
+        verify.verify(db, args.limit)
     export(db)
 
 

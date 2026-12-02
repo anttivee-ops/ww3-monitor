@@ -59,6 +59,21 @@ from the dashboard, and each headline is scored once. Without a key, keyword sco
   `WW3_CLAUDE_MODEL`, for example `claude-haiku-5-5` for the cheapest option.
 - `python -m ww3monitor score --limit 1000` scores the backlog locally.
 
+## Event verification (optional, uses the same key)
+GDELT gets actors, event types and locations wrong fairly often. Each run, Claude checks up to 30
+of the events the dashboard can show (the 25 most-reported overall and per theater, last 30 days)
+that it hasn't checked yet. The runner fetches each source article, and Claude compares it with the
+coded event, returning a verdict (confirmed, partly, miscoded or unverifiable), a one-line summary of
+what actually happened, the right tier (3, 4, or 0 for not violent) and the real location.
+- Confirmed and partly-right events show Claude's summary and location, marked "verified".
+- Miscoded or non-violent events are hidden from the table.
+- Events whose article can't be fetched (paywalls, bot blocking) are marked unverifiable, with no API call.
+- Heat and trends are unchanged: they aggregate thousands of events a day, where single
+  miscodings matter little.
+
+`python -m ww3monitor verify --limit 30` runs it by hand. Article text is untrusted, so the
+prompt tells Claude to treat it only as evidence.
+
 ## Alerts
 After each run, `python -m ww3monitor alerts` opens a GitHub issue (label `alert`) when there is
 something new. GitHub emails repo watchers about new issues, so you get an email.
