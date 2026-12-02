@@ -19,11 +19,15 @@ tiers by CAMEO code:
 
 | Tier | Label | CAMEO codes | Heat weight |
 |---|---|---|---|
-| 5 | Mass violence / WMD | 20x | 8 |
 | 4 | Heavy weapons | 183 bombings, 186 assassination, 192 occupation, 194 artillery/tanks, 195 air strikes | 3 |
 | 3 | Armed violence | other 18x assault, 19x fighting | 1 |
 | 2 | Threats & coercion | 13 threaten, 15 force posture, 16 sanctions, 17 coerce | 0.3 |
 | 1 | Verbal conflict | 10-12, 14 demand, disapprove, reject, protest | 0.1 |
+
+CAMEO 20x ("unconventional mass violence": ethnic cleansing, mass killing, WMD) is counted
+separately as *atrocity claims*, shown in tooltips but kept out of heat, trends and the top-events
+table. In news-coded data these codes mostly record accusations and statements, not new events.
+Severity 5 on the dashboard comes only from headlines Claude rates critical.
 
 **Heat** is the daily sum of event weight × (1 + log2(articles reporting the event)), so widely
 covered events count more. The **trend** compares the last 7 days of heat with 7 × the median daily
@@ -64,7 +68,7 @@ something new. GitHub emails repo watchers about new issues, so you get an email
 
 All new alerts from one run go into a single issue. Thresholds are in `config.py` (`ALERT_*`),
 and what has already alerted is in `data/alerts_state.json`. Use `--dry-run` to preview without
-creating an issue. GDELT's own tier 5 is not alerted on because it fires on rhetoric.
+creating an issue.
 
 ## Automating it
 `.github/workflows/collect.yml` runs every 3 hours. Each run downloads GDELT files newest-first
@@ -73,8 +77,7 @@ first several runs and later runs only fetch what's new. Data is committed to `d
 Pages dashboard (`index.html`) updates from it.
 
 ## Limitations
-- GDELT is machine-coded: expect duplicates, miscoded events and wrong locations. Tier-5
-  "mass violence / WMD" in particular fires on rhetoric. Read trends against each theater's own
+- GDELT is machine-coded: expect duplicates, miscoded events and wrong locations. Read trends against each theater's own
   baseline, not absolute counts or single events.
 - Counts reflect news coverage as well as events on the ground.
 - Headline severity is keyword-based and coarse unless Claude scoring is on.

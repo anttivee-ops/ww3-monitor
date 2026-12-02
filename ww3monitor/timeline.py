@@ -8,11 +8,11 @@ import statistics
 from datetime import datetime, timedelta, timezone
 
 from .config import EVENT_TIER_LABEL, EVENT_TIER_WEIGHT, SEVERITY_LABEL, THEATERS
-from .gdelt_events import SCHEMA, describe
+from .gdelt_events import describe, migrate
 
 
 def build(db, days: int = 90) -> dict:
-    db.executescript(SCHEMA)
+    migrate(db)
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=days - 1)
     day_list = [(start + timedelta(days=i)).isoformat() for i in range(days)]
@@ -20,21 +20,31 @@ def build(db, days: int = 90) -> dict:
     totals = {d: (n, c) for d, n, c in db.execute(
         "SELECT day, events, conflict FROM gdelt_totals WHERE day >= ?", (start.isoformat(),))}
     daily = {}
-    for row in db.execute("SELECT theater, day, t1, t2, t3, t4, t5, heat, goldstein, articles "
+    for row in db.execute("SELECT theater, day, t1, t2, t3, t4, claims, heat, goldstein, articles "
                           "FROM gdelt_daily WHERE day >= ?", (start.isoformat(),)):
         daily[(row[0], row[1])] = row[2:]
+
+    # Severity 5 comes only from headlines Claude rated critical (relevant ones).
+    week_ago = (end - timedelta(days=7)).isoformat()
+    critical = {t: 0 for t in THEATERS}
+    for (lth,) in db.execute("SELECT llm_theaters FROM events WHERE llm_severity = 5 AND llm_relevant = 1 "
+                             "AND day >= ?", (week_ago,)):
+        for t in json.loads(lth or "[]"):
+            if t in critical:
+                critical[t] += 1
 
     series, trend = {}, {}
     for t in THEATERS:
         rows = []
         for d in day_list:
-            t1, t2, t3, t4, t5, heat, gold, arts = daily.get((t, d), (0, 0, 0, 0, 0, 0.0, 0.0, 0))
-            tiers = [t1, t2, t3, t4, t5]
+            t1, t2, t3, t4, claims, heat, gold, arts = daily.get((t, d), (0, 0, 0, 0, 0, 0.0, 0.0, 0))
+            tiers = [t1, t2, t3, t4]
             n = sum(tiers)
             total = totals.get(d, (0, 0))[0]
             rows.append({
                 "day": d, "events": n, "by_sev": tiers, "heat": round(heat, 1),
-                "violent": t3 + t4 + t5,
+                "violent": t3 + t4,
+                "claims": claims,  # CAMEO 20x atrocity claims: shown, not scored
                 "goldstein": round(gold / n, 2) if n else None,
                 # share of all GDELT events that day, so slow news days don't look like de-escalation
                 "share": round(1000 * n / total, 2) if total else None,
@@ -51,7 +61,7 @@ def build(db, days: int = 90) -> dict:
         max_tier = 0
         for r in covered[-7:]:
             # Need several reports before a tier counts as "reached" (single miscoded rows are common)
-            for i in range(4, -1, -1):
+            for i in range(3, -1, -1):
                 if r["by_sev"][i] >= 3:
                     max_tier = max(max_tier, i + 1)
                     break
@@ -60,6 +70,7 @@ def build(db, days: int = 90) -> dict:
             "ratio": ratio,
             "direction": None if ratio is None else ("rising" if ratio >= 1.25 else "falling" if ratio <= 0.8 else "steady"),
             "max_sev_7d": max_tier,
+            "critical_headlines_7d": critical[t],
         }
 
     top = [{
@@ -67,7 +78,7 @@ def build(db, days: int = 90) -> dict:
         "actor1": a1, "actor2": a2, "location": loc, "articles": arts,
     } for t, d, u, tier, code, a1, a2, loc, arts in db.execute(
         "SELECT theater, day, url, tier, code, actor1, actor2, location, articles FROM gdelt_top "
-        "WHERE day >= ? ORDER BY day DESC, tier DESC, articles DESC", ((end - timedelta(days=30)).isoformat(),))]
+        "WHERE day >= ? ORDER BY articles DESC, tier DESC, day DESC", ((end - timedelta(days=30)).isoformat(),))]
 
     # Claude's score wins where present; items it judged irrelevant are left out.
     headlines = []

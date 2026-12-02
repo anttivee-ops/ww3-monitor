@@ -36,7 +36,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS gdelt_files (name TEXT PRIMARY KEY, status TEXT, rows INTEGER);
 CREATE TABLE IF NOT EXISTS gdelt_daily (
   theater TEXT, day TEXT,
-  t1 INTEGER DEFAULT 0, t2 INTEGER DEFAULT 0, t3 INTEGER DEFAULT 0, t4 INTEGER DEFAULT 0, t5 INTEGER DEFAULT 0,
+  t1 INTEGER DEFAULT 0, t2 INTEGER DEFAULT 0, t3 INTEGER DEFAULT 0, t4 INTEGER DEFAULT 0, claims INTEGER DEFAULT 0,
   heat REAL DEFAULT 0, goldstein REAL DEFAULT 0, articles INTEGER DEFAULT 0,
   PRIMARY KEY (theater, day));
 CREATE TABLE IF NOT EXISTS gdelt_totals (day TEXT PRIMARY KEY, events INTEGER DEFAULT 0, conflict INTEGER DEFAULT 0);
@@ -68,9 +68,16 @@ def describe(code: str) -> str:
 
 
 def tier_for(code: str, root: str) -> int:
-    """Map a CAMEO code onto the 1-5 severity tiers."""
+    """Map a CAMEO code onto severity tiers 1-4.
+
+    Returns 0 for CAMEO 20x ("unconventional mass violence": ethnic cleansing, mass
+    killing, WMD). In news-coded data these overwhelmingly record accusations and
+    statements rather than new events, so they are counted separately as "atrocity
+    claims" and kept out of heat, trends and the top-events list. Severity 5 is
+    reserved for headlines Claude rates as critical.
+    """
     if root == "20":
-        return 5
+        return 0
     if code[:3] in ("183", "186", "192", "194", "195") or code[:4] in ("1951", "1952"):
         return 4
     if root in ("18", "19"):
@@ -132,7 +139,7 @@ def _download(name: str) -> bytes | None:
 def parse(raw: bytes) -> dict:
     """Aggregate one export file. Returns per (theater, day) sums, per-day totals,
     and candidate top events."""
-    daily = defaultdict(lambda: [0, 0, 0, 0, 0, 0.0, 0.0, 0])  # t1..t5, heat, goldstein, articles
+    daily = defaultdict(lambda: [0, 0, 0, 0, 0, 0.0, 0.0, 0])  # t1..t4, claims, heat, goldstein, articles
     totals = defaultdict(lambda: [0, 0])
     top = {}
     rows = 0
@@ -154,6 +161,10 @@ def parse(raw: bytes) -> dict:
             continue
         code, root = r[C_CODE], r[C_ROOT]
         tier = tier_for(code, root)
+        if tier == 0:
+            for t in theaters:
+                daily[(t, day)][4] += 1
+            continue
         articles = int(r[C_ARTICLES] or 1)
         weight = EVENT_TIER_WEIGHT[tier] * (1 + math.log2(max(articles, 1)))
         gold = float(r[C_GOLD] or 0)
@@ -171,9 +182,20 @@ def parse(raw: bytes) -> dict:
     return {"daily": daily, "totals": totals, "top": top, "rows": rows}
 
 
+def migrate(db):
+    """Drop GDELT tables stored in an older layout so they are rebuilt from the
+    event files (their heat totals cannot be corrected in place)."""
+    cols = {r[1] for r in db.execute("PRAGMA table_info(gdelt_daily)")}
+    if cols and "claims" not in cols:
+        print("gdelt events: stored figures use an older layout; clearing them for a full rebuild")
+        db.executescript("DROP TABLE IF EXISTS gdelt_daily; DROP TABLE IF EXISTS gdelt_totals; "
+                         "DROP TABLE IF EXISTS gdelt_top; DROP TABLE IF EXISTS gdelt_files;")
+    db.executescript(SCHEMA)
+
+
 def ingest(db, days: int = 90, max_minutes: float = 15, workers: int = 8) -> dict:
     """Download and aggregate pending export files, newest first, within a time budget."""
-    db.executescript(SCHEMA)
+    migrate(db)
     deadline = time.monotonic() + max_minutes * 60
     seen = {n for (n,) in db.execute("SELECT name FROM gdelt_files")}
     pending = [n for n in file_names(days) if n not in seen]
@@ -226,7 +248,7 @@ def _merge(db, res):
     for (t, day), d in res["daily"].items():
         db.execute(
             "INSERT INTO gdelt_daily VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(theater, day) DO UPDATE SET "
-            "t1=t1+excluded.t1, t2=t2+excluded.t2, t3=t3+excluded.t3, t4=t4+excluded.t4, t5=t5+excluded.t5, "
+            "t1=t1+excluded.t1, t2=t2+excluded.t2, t3=t3+excluded.t3, t4=t4+excluded.t4, claims=claims+excluded.claims, "
             "heat=heat+excluded.heat, goldstein=goldstein+excluded.goldstein, articles=articles+excluded.articles",
             (t, day, *d))
     for day, (n, c) in res["totals"].items():
@@ -244,5 +266,5 @@ def _prune_top(db, keep: int = 8):
         DELETE FROM gdelt_top WHERE rowid IN (
           SELECT rowid FROM (
             SELECT rowid, ROW_NUMBER() OVER (PARTITION BY theater, day
-                   ORDER BY tier DESC, articles DESC) AS rn FROM gdelt_top)
+                   ORDER BY articles DESC, tier DESC) AS rn FROM gdelt_top)
           WHERE rn > ?)""", (keep,))

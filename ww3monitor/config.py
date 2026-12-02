@@ -168,12 +168,11 @@ THEATER_RULES = {
 }
 
 # Severity tiers for coded events (from CAMEO codes, see gdelt_events.tier_for).
-EVENT_TIER_LABEL = {
-    1: "Verbal conflict", 2: "Threats & coercion", 3: "Armed violence",
-    4: "Heavy weapons", 5: "Mass violence / WMD",
-}
+# CAMEO 20x (mass violence / WMD) is counted separately as "atrocity claims" and
+# carries no weight: in news-coded data it mostly records accusations, not events.
+EVENT_TIER_LABEL = {1: "Verbal conflict", 2: "Threats & coercion", 3: "Armed violence", 4: "Heavy weapons"}
 # Heat contribution per event (multiplied by 1 + log2(articles covering it)).
-EVENT_TIER_WEIGHT = {1: 0.1, 2: 0.3, 3: 1.0, 4: 3.0, 5: 8.0}
+EVENT_TIER_WEIGHT = {1: 0.1, 2: 0.3, 3: 1.0, 4: 3.0}
 
 # --- Alerts (GitHub issues) ---------------------------------------------------
 ALERT_RISE_RATIO = 1.25      # alert when 7-day heat reaches this multiple of baseline ("rising")

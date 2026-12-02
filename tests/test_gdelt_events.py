@@ -25,7 +25,8 @@ def zipped(lines):
 def test_tiers_and_theaters():
     assert g.tier_for("1951", "19") == 4
     assert g.tier_for("193", "19") == 3
-    assert g.tier_for("2042", "20") == 5
+    assert g.tier_for("2042", "20") == 0  # atrocity claim, not a tier
+    assert g.tier_for("203", "20") == 0
     assert g.tier_for("138", "13") == 2
     assert g.tier_for("112", "11") == 1
     assert g.theaters_for("UP", "RUS", "UKR") == ["russia_ukraine"]
@@ -40,19 +41,36 @@ def test_parse_and_merge():
         row("193", "4", url="http://x/2"),          # small-arms fighting
         row("042", "1"),                            # cooperation: counted in totals only
         row("193", "4", a1="FRA", a2="DEU", geo="FR"),  # conflict, but no tracked theater
+        row("203", "4", url="http://x/3"),          # "ethnic cleansing": counted as a claim only
     ])
     res = g.parse(raw)
-    assert res["rows"] == 4
-    assert res["totals"]["2026-11-04"] == [4, 3]
+    assert res["rows"] == 5
+    assert res["totals"]["2026-11-04"] == [5, 4]
     d = res["daily"][("russia_ukraine", "2026-11-04")]
     assert d[2] == 1 and d[3] == 1  # one tier-3, one tier-4
-    assert len(res["top"]) == 2
+    assert d[4] == 1                # one atrocity claim
+    expected_heat = 1.0 * 3 + 3.0 * 3  # weights x (1 + log2(4 articles)); the claim adds nothing
+    assert abs(d[5] - expected_heat) < 1e-9
+    assert len(res["top"]) == 2     # the claim is not a top event
 
     db = sqlite3.connect(":memory:")
     db.executescript(g.SCHEMA)
     g._merge(db, res)
     g._merge(db, res)  # a second file adds on top
-    assert db.execute("SELECT t3, t4 FROM gdelt_daily").fetchone() == (2, 2)
+    assert db.execute("SELECT t3, t4, claims FROM gdelt_daily").fetchone() == (2, 2, 2)
+
+
+def test_migrate_clears_old_layout():
+    db = sqlite3.connect(":memory:")
+    db.executescript("CREATE TABLE gdelt_daily (theater TEXT, day TEXT, t5 INTEGER);"
+                     "INSERT INTO gdelt_daily VALUES ('korea','2026-11-01',3);"
+                     "CREATE TABLE gdelt_files (name TEXT PRIMARY KEY, status TEXT, rows INTEGER);"
+                     "INSERT INTO gdelt_files VALUES ('a','ok',1);")
+    g.migrate(db)
+    assert db.execute("SELECT COUNT(*) FROM gdelt_daily").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM gdelt_files").fetchone()[0] == 0  # forces re-download
+    g.migrate(db)  # new layout: no-op
+    assert "claims" in {r[1] for r in db.execute("PRAGMA table_info(gdelt_daily)")}
 
 
 def test_file_names_newest_first():

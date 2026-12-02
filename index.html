@@ -111,12 +111,12 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
 
   <section class="card" style="margin-top:12px">
     <h2>Most-reported violent events</h2>
-    <p class="sub" style="font-size:12.5px">Coded events of tier 3 and above, ranked by severity, then by number of articles</p>
+    <p class="sub" style="font-size:12.5px">Coded armed-violence and heavy-weapons events (tiers 3–4), ranked by number of articles reporting them</p>
     <div class="tablewrap"><table>
       <thead><tr><th>When</th><th>Severity</th><th>What happened</th><th class="src">Articles</th></tr></thead>
       <tbody id="events"></tbody>
     </table></div>
-    <p class="note">Events are machine-coded by GDELT from news text. Individual rows can be miscoded or duplicated, so read the trend more than any single event, and check the linked source.</p>
+    <p class="note">GDELT's "mass violence" codes (ethnic cleansing, mass killing, WMD) are left out here and in the heat: in news-coded data they mostly record accusations rather than new events. Severity 5 appears only on headlines Claude rates critical. Events are machine-coded by GDELT from news text. Individual rows can be miscoded or duplicated, so read the trend more than any single event, and check the linked source.</p>
   </section>
 
   <section class="card" style="margin-top:12px">
@@ -169,7 +169,8 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
 
   document.getElementById("heatLegend").innerHTML = keys.map((k, i) =>
     `<span><i class="swatch" style="background:var(${SER[i]})"></i>${esc(data.theaters[k])}</span>`).join("");
-  document.getElementById("sevLegend").innerHTML = [1,2,3,4,5].map(s =>
+  const TIERS = Object.keys(data.severity_labels).map(Number);
+  document.getElementById("sevLegend").innerHTML = TIERS.map(s =>
     `<span><i class="swatch" style="background:var(${SEVV[s-1]})"></i>${s} ${esc(data.severity_labels[s])}</span>`).join("");
 
   Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -202,7 +203,7 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
         <div class="name"><i class="swatch" style="background:var(${SER[i]})"></i>${esc(data.theaters[k])}</div>
         <div class="val">${n.toLocaleString()} <span class="unit">violent events · ${state.days}d</span></div>
         <div class="trend">${trendTxt}</div>
-        <div style="margin-top:6px">${t.max_sev_7d ? tierBadge(t.max_sev_7d) : '<span class="badge">none in last 7 days</span>'}</div>
+        <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">${t.max_sev_7d ? tierBadge(t.max_sev_7d) : '<span class="badge">none in last 7 days</span>'}${t.critical_headlines_7d ? `<span class="badge" title="Headlines Claude rated 5 (Critical) in the last 7 days"><span class="dot" style="background:var(--critical)"></span>⚠ ${t.critical_headlines_7d} critical headline${t.critical_headlines_7d > 1 ? "s" : ""}</span>` : ""}</div>
       </button>`;
     }).join("");
     document.querySelectorAll(".tile").forEach(b => b.onclick = () => {
@@ -225,14 +226,14 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
     }));
 
     // Severity mix
-    const mix = [0,0,0,0,0];
+    const mix = TIERS.map(() => 0);
     shown.forEach(k => slice(data.series[k]).forEach(r => r.by_sev.forEach((c, i) => mix[i] += c)));
     const tot = mix.reduce((a, b) => a + b, 0) || 1;
     charts.push(new Chart(document.getElementById("mixChart"), {
       type: "bar",
-      data: { labels: [1,2,3,4,5].map(s => `${s} ${data.severity_labels[s]}`), datasets: [{
+      data: { labels: TIERS.map(s => `${s} ${data.severity_labels[s]}`), datasets: [{
         data: mix.map(c => +(100 * c / tot).toFixed(1)),
-        backgroundColor: SEVV.map(css), borderRadius: 4, borderSkipped: "start", barPercentage: 0.7 }] },
+        backgroundColor: TIERS.map(s => css(SEVV[s-1])), borderRadius: 4, borderSkipped: "start", barPercentage: 0.7 }] },
       options: { indexAxis: "y", maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false }, tooltip: { ...tooltip, callbacks: {
           label: c => `${c.raw}% · ${mix[c.dataIndex].toLocaleString()} events` } } },
@@ -244,13 +245,13 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
     // Small multiples: violent events (tiers 3-5) per day
     const mult = document.getElementById("multiples");
     mult.innerHTML = shown.map(k => `<section class="card"><h3>${esc(data.theaters[k])}</h3>
-      <p class="sub" style="font-size:12px">Violent events per day (tiers 3–5)</p>
+      <p class="sub" style="font-size:12px">Violent events per day (tiers 3–4)</p>
       <div class="chartbox"><canvas id="m-${k}"></canvas></div></section>`).join("");
     shown.forEach(k => {
       const rows = slice(data.series[k]);
       charts.push(new Chart(document.getElementById("m-" + k), {
         type: "bar",
-        data: { labels, datasets: [3,4,5].map(s => ({
+        data: { labels, datasets: [3,4].map(s => ({
           label: `${s} ${data.severity_labels[s]}`, data: rows.map(r => val(r, r => r.by_sev[s-1])),
           backgroundColor: css(SEVV[s-1]), borderColor: css("--surface"), borderWidth: { top: 1 },
           categoryPercentage: 0.9, barPercentage: 0.9 })) },
@@ -260,6 +261,7 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
               if (!r || !r.has_data) return "No data for this day";
               const partial = r.day === data.days[data.days.length - 1] ? ["Today so far (partial day)"] : [];
               return [...partial, `${r.events.toLocaleString()} conflict events in total`,
+                      r.claims ? `${r.claims.toLocaleString()} atrocity claims (not scored)` : "",
                       r.goldstein != null ? `Average Goldstein ${r.goldstein} (−10 = most destabilising)` : ""]; } } },
           scales: axes(true) },
       }));
@@ -270,7 +272,7 @@ td a { color: var(--ink); text-decoration: none; } td a:hover { text-decoration:
     const seen = new Set();
     const evs = (data.top_events || [])
       .filter(e => e.day >= since && (!state.theater || e.theater === state.theater))
-      .sort((a, b) => b.severity - a.severity || b.articles - a.articles)
+      .sort((a, b) => b.articles - a.articles || b.severity - a.severity)
       .filter(e => !seen.has(e.url) && seen.add(e.url)).slice(0, 25);
     document.getElementById("events").innerHTML = evs.length ? evs.map(e => {
       const actors = [e.actor1, e.actor2].filter(Boolean).join(" → ");
