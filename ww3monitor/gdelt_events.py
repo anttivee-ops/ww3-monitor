@@ -229,8 +229,19 @@ def ingest(db, days: int = 90, max_minutes: float = 15, workers: int = 8) -> dic
                         db.execute("INSERT OR REPLACE INTO gdelt_files VALUES (?,?,0)", (name, "missing"))
                     stats["missing"] += 1
                     continue
-                _merge(db, res)
-                db.execute("INSERT OR REPLACE INTO gdelt_files VALUES (?,?,?)", (name, "ok", res["rows"]))
+                # One file is all-or-nothing: its counts and its "done" mark land together,
+                # so a failure can never leave a file half-counted (and counted again later).
+                db.execute("SAVEPOINT file")
+                try:
+                    _merge(db, res)
+                    db.execute("INSERT OR REPLACE INTO gdelt_files VALUES (?,?,?)", (name, "ok", res["rows"]))
+                    db.execute("RELEASE file")
+                except Exception as e:
+                    db.execute("ROLLBACK TO file")
+                    db.execute("RELEASE file")
+                    stats["failed"] += 1
+                    print(f"  ! {name}: {e}")
+                    continue
                 stats["done"] += 1
                 stats["rows"] += res["rows"]
         db.commit()
@@ -247,15 +258,17 @@ def ingest(db, days: int = 90, max_minutes: float = 15, workers: int = 8) -> dic
 def _merge(db, res):
     for (t, day), d in res["daily"].items():
         db.execute(
-            "INSERT INTO gdelt_daily VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(theater, day) DO UPDATE SET "
+            "INSERT INTO gdelt_daily (theater, day, t1, t2, t3, t4, claims, heat, goldstein, articles) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(theater, day) DO UPDATE SET "
             "t1=t1+excluded.t1, t2=t2+excluded.t2, t3=t3+excluded.t3, t4=t4+excluded.t4, claims=claims+excluded.claims, "
             "heat=heat+excluded.heat, goldstein=goldstein+excluded.goldstein, articles=articles+excluded.articles",
             (t, day, *d))
     for day, (n, c) in res["totals"].items():
-        db.execute("INSERT INTO gdelt_totals VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET "
+        db.execute("INSERT INTO gdelt_totals (day, events, conflict) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET "
                    "events=events+excluded.events, conflict=conflict+excluded.conflict", (day, n, c))
     for (t, day, url), (tier, code, a1, a2, loc, arts) in res["top"].items():
-        db.execute("INSERT INTO gdelt_top VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(theater, day, url) DO UPDATE SET "
+        db.execute("INSERT INTO gdelt_top (theater, day, url, tier, code, actor1, actor2, location, articles) "
+                   "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(theater, day, url) DO UPDATE SET "
                    "articles=MAX(articles, excluded.articles), tier=MAX(tier, excluded.tier)",
                    (t, day, url, tier, code, a1, a2, loc, arts))
 

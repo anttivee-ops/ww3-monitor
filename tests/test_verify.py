@@ -65,3 +65,13 @@ def test_article_text_parser():
            '<script>var x=1;</script></head><body><nav>Menu</nav><p>Five people were killed.</p></body></html>')
     assert "Strike hits depot" in p.parts and "Five people were killed." in p.parts
     assert p.meta == ["Missiles hit a depot."] and "var x=1;" not in p.parts
+
+
+def test_ingest_merge_works_after_verify_columns(tmp_path):
+    """Regression: verification columns on gdelt_top must not break GDELT inserts."""
+    db = setup(tmp_path)
+    verify.ensure_columns(db)
+    res = {"daily": {("korea", TODAY): [1, 0, 1, 0, 0, 2.0, -5.0, 3]}, "totals": {TODAY: [10, 2]},
+           "top": {("korea", TODAY, "http://new"): (3, "193", "A", "B", "Pyongyang", 3)}}
+    g._merge(db, res)
+    assert db.execute("SELECT articles FROM gdelt_top WHERE url='http://new'").fetchone() == (3,)
